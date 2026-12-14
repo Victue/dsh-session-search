@@ -170,20 +170,19 @@ test/client.test.mjs        浏览器端测试
 
 浏览器端调用 `ctx.connection.rpc.call('/session-search', 'search', {…}, signal)`。主机端在该路径上注册前缀路由，使用标准 Connection RPC 信封（`{type:'client-request', rpcId, method, payload}` → `{type:'server-response', rpcId, result:{ok,value}}`），并复用 Connection 服务的 `admit()` 准入栅栏 —— 未认证请求得到 401。
 
-> ⚠️ **上游缺陷 —— 0.2.0-rc.2 复现，0.2.1-rc.2 依然存在。**
-> `ctx.connection.rpc.handle()`（以及 `rpc.intercept()`）看起来是为此设计的 API，但插件用不了。
-> 在 `dsh-client-connection/lib/index.js` 里，`get rpc()` 取 `owner = this.ctx`（`:724`）并传给
-> `register(owner, …)`（`:855`），后者的最后一行是 `owner.effect(() => owner.webServer.register(route), …)`（`:871`）。
-> 而该上下文只 inject 了 `credentials`（`:1013`），所以 `owner.webServer` 在它上面不是已注入服务，
-> **每一次**注册都会抛 `cannot get property "webServer" without inject` —— 哪怕调用方插件自己的
-> `inject` 里明明有 `webServer`。没有官方插件调用 `rpc.handle`，所以这个缺陷从外面看不见。
-> 浏览器侧的 `rpc.call()` 是正常的，坏的只是主机端注册通道。`connection.fetch.register()` 不受影响
-> （`registerFetchRoute` 不碰 `owner.webServer`），但它只是挂进 Connection 服务自己的 `/api` 分发，
-> 并不会新建路由，所以不能替代。
+> ✅ **上游缺陷 —— 已在 DSH 0.3.0 修复。** 到 0.2.1-rc.2 为止，插件无法使用
+> `ctx.connection.rpc.handle()`：在 `dsh-client-connection/lib/index.js` 里，`get rpc()` 取
+> `owner = this.ctx`（`:724`）并传给 `register(owner, …)`（`:855`），后者的最后一行是
+> `owner.effect(() => owner.webServer.register(route), …)`（`:871`）。而该上下文只 inject 了
+> `credentials`（`:1013`），所以**每一次**注册都会抛
+> `cannot get property "webServer" without inject`，哪怕调用方插件自己的 `inject` 里明明有
+> `webServer`。本插件因此改为手搓路由，并复用 `ctx.connection.admit()` 拿到相同的认证栅栏。
 >
-> 复现方式：任意主机端插件在 `apply` 里调用 `ctx.connection.rpc.handle('/probe', async () => 1)`，
-> 并且自己的 `inject` 带上 `webServer` —— 立刻抛错。本插件的绕过方式是：在自己的上下文（确实 inject 了
-> `webServer`）上注册前缀路由，并复用 `ctx.connection.admit(request)` 拿到完全相同的信任/认证栅栏。
+> **DSH 0.3.0-rc.1 把 `connection.rpc.handle(channel, handler)` 暴露成了可用的服务方法**
+> （`HostConnectionRpc` 子服务），所以手搓路由已经删掉：主机端改用官方门面注册通道，路由、信封、
+> 准入与响应关联都由它负责。那段手搓代码正是 0.3 上坏掉的原因 —— 请求生命周期变了，处理器在读
+> body 时抛异常，而 web server 会把**任何**处理器抛出的异常统一回成裸的 `HTTP 400`，也就是用户
+> 看到的 `transport failure … HTTP 400`。0.4.0 已修复。
 
 主机端另外 `ctx.provide('sessionContentSearch', …)` 暴露同一个索引，便于别的插件复用或人工排查 profile。
 
@@ -191,7 +190,7 @@ test/client.test.mjs        浏览器端测试
 
 ## 兼容性
 
-在 **DeepSeek Harness 0.2.1-rc.2**（Electron 44.7.0、`@deepseek-ai/cordis` 4.0.5）上构建与验证。插件运行时**不依赖任何 Harness 包**，只依赖文档化的服务与槽位契约。
+在 **DeepSeek Harness 0.3.0-rc.1** 上构建与验证（0.2.x 时代验证过 0.2.1-rc.2）。插件运行时**不依赖任何 Harness 包**，只依赖文档化的服务与槽位契约。**0.4.0 起要求 DSH ≥ 0.3.0**：更早的版本没有可用的 `connection.rpc.handle()`。
 
 **0.2.1-rc.2 事故 —— 0.1.1 已修复。** 0.1.0 在 Web 平台也注册了 `Ctrl/Cmd+Shift+F`。而 0.2.1-rc.2 的 `dsh-client-ui-workspace` 内置了 `session.fork`，在 Web 上正好是 `KeyF + primary+shift`；`dsh-client-shortcuts` 会按所有已声明平台校验默认键，撞车时**后注册的一方**抛 `Conflicting shortcut defaults`。这次是 `ui-workspace`：它一挂，16 个等待 `uiWorkspace` 服务的客户端条目全部停在 pending，渲染进程启动直接变成致命错误 `web boot: 17 entries did not activate`；随后 DSH 的崩溃恢复把 profile 重置回了默认 bundle 列表。
 

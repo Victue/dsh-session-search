@@ -243,23 +243,21 @@ The host registers a prefix route on that path, speaks the standard Connection R
 (`{type:'client-request', rpcId, method, payload}` → `{type:'server-response', rpcId, result:{ok,value}}`),
 and reuses the Connection service's `admit()` admission fence, so unauthenticated callers get a 401.
 
-> ⚠️ **Upstream defect — reproduced on 0.2.0-rc.2, still present in 0.2.1-rc.2.**
-> `ctx.connection.rpc.handle()` (and `rpc.intercept()`) look like the intended API for this, but a
-> plugin cannot use them. In `dsh-client-connection/lib/index.js`, `get rpc()` reads
-> `owner = this.ctx` (`:724`) and hands it to `register(owner, …)` (`:855`), whose last line is
+> ✅ **Upstream defect — fixed in DSH 0.3.0.** Up to 0.2.1-rc.2, `ctx.connection.rpc.handle()` was
+> unusable from a plugin: in `dsh-client-connection/lib/index.js`, `get rpc()` read
+> `owner = this.ctx` (`:724`) and handed it to `register(owner, …)` (`:855`), whose last line was
 > `owner.effect(() => owner.webServer.register(route), …)` (`:871`). That context injects only
-> `credentials` (`:1013`), so `owner.webServer` is not an injected service on it and **every**
-> registration throws `cannot get property "webServer" without inject` — even when the calling
-> plugin itself has `webServer` in its own `inject`. No shipped plugin calls `rpc.handle`, which is
-> why the defect is invisible from the outside. `rpc.call()` on the *browser* side is fine; only
-> host-side channel registration is broken. `connection.fetch.register()` is not affected
-> (`registerFetchRoute` never touches `owner.webServer`) but it only feeds the Connection service's
-> own `/api` dispatch rather than creating a route, so it is not a substitute.
+> `credentials` (`:1013`), so **every** registration threw
+> `cannot get property "webServer" without inject`, even when the calling plugin had `webServer` in
+> its own `inject`. This plugin therefore hand-rolled the route and reused
+> `ctx.connection.admit()` for the same fence.
 >
-> Reproduction: from any host plugin, call `ctx.connection.rpc.handle('/probe', async () => 1)` in
-> `apply` with `webServer` in `inject` — it throws immediately. The workaround used here registers
-> the prefix route on the plugin's own context (which does inject `webServer`) and reuses
-> `ctx.connection.admit(request)` for the identical trust/auth fence.
+> **DSH 0.3.0-rc.1 exposes `connection.rpc.handle(channel, handler)` as a working service method**
+> (a `HostConnectionRpc` sub-service), so the hand-rolled route is gone: the host half now registers
+> the channel through the supported façade, which owns the route, envelope, admission and response
+> correlation. That hand-rolled route is exactly what broke on 0.3 — the request lifecycle changed,
+> the handler threw while reading the body, and the web server answers any handler throw with a bare
+> `HTTP 400`, which is the `transport failure … HTTP 400` users saw. Fixed in 0.4.0.
 
 The host also does `ctx.provide('sessionContentSearch', …)`, exposing the same index so other plugins
 (or a human debugging a profile) can reuse it.
@@ -268,9 +266,10 @@ The host also does `ctx.provide('sessionContentSearch', …)`, exposing the same
 
 ## Compatibility
 
-Built and verified against **DeepSeek Harness 0.2.1-rc.2** (Electron 44.7.0, `@deepseek-ai/cordis`
-4.0.5). It has no runtime dependency on any Harness package, so only the documented service and slot
-contracts matter.
+Built and verified against **DeepSeek Harness 0.3.0-rc.1** (0.2.1-rc.2 was the previous verified
+release). It has no runtime dependency on any Harness package, so only the documented service and
+slot contracts matter. **0.4.0 requires DSH ≥ 0.3.0**: earlier releases have no usable
+`connection.rpc.handle()`.
 
 **0.2.1-rc.2 incident — fixed in 0.1.1.** Version 0.1.0 also registered `Ctrl/Cmd+Shift+F` on the
 Web profiles. 0.2.1-rc.2 ships `session.fork` in `dsh-client-ui-workspace` bound to

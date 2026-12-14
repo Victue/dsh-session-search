@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] — 2026-12-14
+
+### Fixed — DSH 0.3.0-rc.1 compatibility
+
+- **Search failed with `transport failure for /session-search/search: HTTP 400` after upgrading to
+  DSH 0.3.** The host half hand-rolled the channel's HTTP route because 0.2.x's
+  `connection.rpc.handle()` was unusable from a plugin. 0.3 changed the request lifecycle, so that
+  handler threw while reading the request body — and `dsh-host-webserver` answers *any* handler
+  throw with a bare `HTTP 400`. The host half now serves the channel through
+  `ctx.connection.rpc.handle(channel, handler)`, the supported façade that owns the route, the
+  envelope, admission and response correlation. `webServer` is no longer injected, and the
+  hand-rolled body parsing, envelope validation and admission code are gone.
+- Tests now drive the registered RPC channel directly (endpoint + payload in, result envelope out)
+  instead of simulating HTTP requests.
+
 ## [0.3.2] — 2026-10-19
 
 ### Fixed

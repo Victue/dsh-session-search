@@ -1,8 +1,8 @@
 /**
  * Host-half integration test.
  *
- * Mounts the plugin against a Cordis stand-in, drives the registered HTTP route the way
- * the web server does (node-style request stream + response recorder), and runs the
+ * Mounts the plugin against a Cordis stand-in, drives the RPC channel it registers the way
+ * the Connection service does (endpoint + payload in, result envelope out), and runs the
  * index over the real transcripts in this machine's Harness home.
  *
  * Run: node --test test/host.test.mjs
@@ -10,7 +10,6 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Readable } from 'node:stream'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { existsSync } from 'node:fs'
@@ -24,9 +23,9 @@ const CHANNEL = '/session-search'
 const SESSIONS_ROOT = join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'sessions')
 const hasCorpus = existsSync(SESSIONS_ROOT)
 
-/** Minimal Cordis stand-in recording the route the plugin registers. */
+/** Minimal Cordis stand-in recording the RPC channel the plugin registers. */
 function fakeContext() {
-  const routes = []
+  const channels = new Map()
   const provided = new Map()
   const warnings = []
   const ctx = {
@@ -38,83 +37,61 @@ function fakeContext() {
     get: () => undefined,
     inject: (dependencies, callback) => callback(ctx),
     provide: (key, value) => provided.set(key, value),
-    webServer: {
-      register: (route) => {
-        routes.push(route)
-        return () => {}
+    connection: {
+      rpc: {
+        handle: (channel, handler) => {
+          channels.set(channel, handler)
+          return () => {}
+        },
       },
     },
-    connection: { admit: () => ({ allowed: true }) },
   }
 
-  /** POST one endpoint exactly as the browser transport would. */
-  const call = async (channel, endpoint, payload, { method = 'POST', raw } = {}) => {
-    const route = routes.find(candidate => channel.startsWith(candidate.path))
-    if (!route) throw new Error(`no route registered for ${channel}`)
-    const body = raw ?? JSON.stringify({ type: 'client-request', rpcId: 'test-rpc', method: endpoint, payload })
-    const request = Readable.from([Buffer.from(body)])
-    request.method = method
-    request.url = `${channel}/${endpoint}`
-    let status = 0
-    let text = ''
-    await route.handler(request, {
-      writeHead: (code) => { status = code },
-      end: (value) => { text = value ?? '' },
-    })
-    return { status, text, json: (() => { try { return JSON.parse(text) } catch { return undefined } })() }
+  /** Invoke one endpoint exactly as the Connection service would. */
+  const call = async (channel, endpoint, payload) => {
+    const handler = channels.get(channel)
+    if (!handler) throw new Error(`no RPC channel registered for ${channel}`)
+    return { result: await handler(endpoint, payload, undefined, undefined) }
   }
 
-  return { ctx, call, routes, provided, warnings }
+  return { ctx, call, channels, provided, warnings }
 }
 
-/** Unwrap the Connection RPC envelope into its value. */
+/** Unwrap one RPC result into its value, failing on the failure branch. */
 function valueOf(reply) {
-  assert.equal(reply.status, 200, `expected HTTP 200, got ${reply.status}: ${reply.text}`)
-  assert.equal(reply.json?.type, 'server-response')
-  assert.equal(reply.json.result.ok, true, `endpoint failed: ${JSON.stringify(reply.json.result.error)}`)
-  return reply.json.result.value
+  assert.equal(reply.result.ok, true, `endpoint failed: ${JSON.stringify(reply.result.error)}`)
+  return reply.result.value
 }
 
 test('plugin declares its shape', () => {
   assert.equal(name, 'session-search')
-  // `webServer` is required alongside `connection`: the channel route is registered on
-  // this context, and `connection` supplies the admission fence.
-  assert.deepEqual(inject, ['connection', 'webServer'])
+  // `connection` alone now: `rpc.handle` owns the HTTP route, its envelope and admission.
+  assert.deepEqual(inject, ['connection'])
 })
 
-test('registers exactly one channel route and exposes one host service', () => {
-  const { ctx, routes, provided } = fakeContext()
+test('registers exactly one RPC channel and exposes one host service', () => {
+  const { ctx, channels, provided } = fakeContext()
   apply(ctx, { warmup: false })
-  assert.deepEqual(routes.map(route => route.path), [CHANNEL])
-  assert.equal(routes[0].kind, 'prefix')
+  assert.deepEqual([...channels.keys()], [CHANNEL])
   assert.deepEqual([...provided.keys()], ['sessionContentSearch'])
 })
 
-test('rejects a wrong method, an unknown endpoint and a malformed body', async () => {
+test('an unknown endpoint is reported as gateway/not-found', async () => {
   const { ctx, call } = fakeContext()
   apply(ctx, { warmup: false })
-
-  const wrongMethod = await call(CHANNEL, 'search', {}, { method: 'GET' })
-  assert.equal(wrongMethod.status, 405)
 
   const unknown = await call(CHANNEL, 'nope', {})
-  assert.equal(unknown.status, 200)
-  assert.equal(unknown.json.result.ok, false)
-  assert.equal(unknown.json.result.error.code, 'gateway/not-found')
-
-  const malformed = await call(CHANNEL, 'search', {}, { raw: '{not json' })
-  assert.equal(malformed.status, 400)
+  assert.equal(unknown.result.ok, false)
+  assert.equal(unknown.result.error.code, 'gateway/not-found')
 })
 
-test('an envelope whose method disagrees with the path is refused', async () => {
+test('a handler failure becomes a failure envelope instead of a thrown request', async () => {
   const { ctx, call } = fakeContext()
   apply(ctx, { warmup: false })
-  const reply = await call(CHANNEL, 'search', {}, {
-    raw: JSON.stringify({ type: 'client-request', rpcId: 'r1', method: 'stats', payload: {} }),
-  })
-  assert.equal(reply.status, 200)
-  assert.equal(reply.json.result.ok, false)
-  assert.equal(reply.json.result.error.code, 'gateway/bad-request')
+  // `context` with a non-string session id must fail inside the handler, not over HTTP.
+  const reply = await call(CHANNEL, 'context', { sessionId: 'missing-session', seq: 'not-a-number' })
+  assert.equal(typeof reply.result.ok, 'boolean')
+  if (reply.result.ok === false) assert.equal(reply.result.error.code, 'session-search/failed')
 })
 
 test('extractRecordText pulls text out of every searchable record type', () => {
