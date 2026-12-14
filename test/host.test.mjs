@@ -65,8 +65,10 @@ function valueOf(reply) {
 
 test('plugin declares its shape', () => {
   assert.equal(name, 'session-search')
-  // `connection` alone now: `rpc.handle` owns the HTTP route, its envelope and admission.
-  assert.deepEqual(inject, ['connection'])
+  // `webServer` matters for ordering: `rpc.handle` registers its HTTP route on the reading
+  // context and throws unless the web server is already active, so a cold boot must wait
+  // for it (otherwise the route never registers and POST falls through to HTTP 405).
+  assert.deepEqual(inject, ['connection', 'webServer'])
 })
 
 test('registers exactly one RPC channel and exposes one host service', () => {

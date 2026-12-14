@@ -258,6 +258,13 @@ and reuses the Connection service's `admit()` admission fence, so unauthenticate
 > correlation. That hand-rolled route is exactly what broke on 0.3 — the request lifecycle changed,
 > the handler threw while reading the body, and the web server answers any handler throw with a bare
 > `HTTP 400`, which is the `transport failure … HTTP 400` users saw. Fixed in 0.4.0.
+>
+> **`webServer` stays in `inject` (0.4.1).** `rpc.handle()` registers its HTTP route on the reading
+> context and throws `connection: RPC channels require a WebServer` unless the web server is active
+> already. Dropping `webServer` from `inject` let a cold boot activate this plugin before the web
+> server: the route never registered and `POST /session-search/search` fell through to the static
+> resource (GET/HEAD only) — `HTTP 405`. The registration is now also wrapped in
+> `ctx.inject(['webServer'], …)` so it waits for the web server regardless of activation order.
 
 The host also does `ctx.provide('sessionContentSearch', …)`, exposing the same index so other plugins
 (or a human debugging a profile) can reuse it.

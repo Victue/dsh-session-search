@@ -183,6 +183,12 @@ test/client.test.mjs        浏览器端测试
 > 准入与响应关联都由它负责。那段手搓代码正是 0.3 上坏掉的原因 —— 请求生命周期变了，处理器在读
 > body 时抛异常，而 web server 会把**任何**处理器抛出的异常统一回成裸的 `HTTP 400`，也就是用户
 > 看到的 `transport failure … HTTP 400`。0.4.0 已修复。
+>
+> **`webServer` 仍保留在 `inject` 里（0.4.1）。** `rpc.handle()` 会把 HTTP 路由注册在读取它的上下文上，
+> 如果 web server 尚未激活就会抛 `connection: RPC channels require a WebServer`。0.4.0 去掉 `webServer`
+> 后，冷启动时插件可能先于 web server 激活：路由没挂上，`POST /session-search/search` 落到静态资源
+> （只接受 GET/HEAD）—— 于是变成 `HTTP 405`。现在注册处还额外包了一层 `ctx.inject(['webServer'], …)`，
+> 无论激活顺序如何都会等 web server 就绪。
 
 主机端另外 `ctx.provide('sessionContentSearch', …)` 暴露同一个索引，便于别的插件复用或人工排查 profile。
 

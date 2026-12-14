@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.1] — 2026-12-14
+
+### Fixed
+
+- **`HTTP 405` after a cold start on DSH 0.3.** 0.4.0 dropped `webServer` from the plugin's
+  `inject` list, but `connection.rpc.handle()` registers its HTTP route on the reading context and
+  throws `connection: RPC channels require a WebServer` unless the web server is already active.
+  On a fresh boot the plugin could therefore activate before the web server, the registration threw,
+  and `POST /session-search/search` fell through to the static resource, which only answers
+  GET/HEAD — hence 405. Only a hot re-enable (where the previously cached entry still waited for
+  `webServer`) masked it.
+  - `webServer` is back in `inject`.
+  - The registration is additionally wrapped in `ctx.inject(['webServer'], …)` so it waits for the
+    web server even if activated through a cached entry.
+
 ## [0.4.0] — 2026-12-14
 
 ### Fixed — DSH 0.3.0-rc.1 compatibility
