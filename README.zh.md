@@ -196,7 +196,7 @@ test/client.test.mjs        浏览器端测试
 
 ## 兼容性
 
-在 **DeepSeek Harness 0.3.0-rc.1** 上构建与验证（0.2.x 时代验证过 0.2.1-rc.2）。插件运行时**不依赖任何 Harness 包**，只依赖文档化的服务与槽位契约。**0.4.0 起要求 DSH ≥ 0.3.0**：更早的版本没有可用的 `connection.rpc.handle()`。
+在 **DeepSeek Harness 0.3.0-rc.4** 上构建与验证（0.2.x 时代验证过 0.2.1-rc.2）。插件运行时**不依赖任何 Harness 包**，只依赖文档化的服务与槽位契约。**0.4.0 起要求 DSH ≥ 0.3.0**：更早的版本没有可用的 `connection.rpc.handle()`。
 
 **0.2.1-rc.2 事故 —— 0.1.1 已修复。** 0.1.0 在 Web 平台也注册了 `Ctrl/Cmd+Shift+F`。而 0.2.1-rc.2 的 `dsh-client-ui-workspace` 内置了 `session.fork`，在 Web 上正好是 `KeyF + primary+shift`；`dsh-client-shortcuts` 会按所有已声明平台校验默认键，撞车时**后注册的一方**抛 `Conflicting shortcut defaults`。这次是 `ui-workspace`：它一挂，16 个等待 `uiWorkspace` 服务的客户端条目全部停在 pending，渲染进程启动直接变成致命错误 `web boot: 17 entries did not activate`；随后 DSH 的崩溃恢复把 profile 重置回了默认 bundle 列表。
 

@@ -273,7 +273,7 @@ The host also does `ctx.provide('sessionContentSearch', …)`, exposing the same
 
 ## Compatibility
 
-Built and verified against **DeepSeek Harness 0.3.0-rc.1** (0.2.1-rc.2 was the previous verified
+Built and verified against **DeepSeek Harness 0.3.0-rc.4** (0.2.1-rc.2 was an earlier verified
 release). It has no runtime dependency on any Harness package, so only the documented service and
 slot contracts matter. **0.4.0 requires DSH ≥ 0.3.0**: earlier releases have no usable
 `connection.rpc.handle()`.

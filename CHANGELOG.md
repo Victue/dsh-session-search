@@ -4,6 +4,23 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.2] — 2026-12-23
+
+### Fixed
+
+- **Only part of the history was searchable on DSH 0.3.0-rc.4 (`centos` / `FBG` → 0 hits).** The
+  bundled runtime is now Node 24.22, whose `zlib.zstdDecompressSync` decodes *every* concatenated
+  frame it is handed (older runtimes stopped after the first). `decodeFrames` scanned for each
+  frame's magic and decompressed from that offset to the end of the file, so every frame
+  re-expanded the remainder of the transcript: quadratic duplication, hundreds of MB, and finally
+  `RangeError: Invalid string length` on large sessions — which the index then skipped, leaving
+  only the smaller sessions searchable. Each frame is now measured from its zstd header and block
+  table and decompressed on its own; the resume offset is the frame boundary.
+  - Measured on this machine's corpus: the newest session is 3.9 MB / 2,562 frames and expanded to
+    16.7 billion characters before the fix; after it the index covers all 375 sessions / 158,601
+    records in ~12 s, `centos` finds 473 hits in 16 sessions and `FBG` 3,013 hits in 42.
+  - `refresh()` now records a decode error instead of letting it escape the index pass.
+
 ## [0.4.1] — 2026-12-14
 
 ### Fixed

@@ -110,28 +110,33 @@ test('extractRecordText pulls text out of every searchable record type', () => {
   assert.equal(extractRecordText('reasoning-chunks', { anything: 1 }), null)
 })
 
-test('decodeFrames walks concatenated zstd frames and resumes past decoded frames', () => {
-  const header = zstdCompressSync(Buffer.from('{"type":"session","id":"a"}\n'))
-  const event = zstdCompressSync(Buffer.from('{"type":"user/message","seq":1,"time":10,"data":{}}\n'))
-  const later = zstdCompressSync(Buffer.from('{"type":"user/message","seq":2,"time":20,"data":{}}\n'))
+test('decodeFrames walks concatenated zstd frames exactly once and resumes at frame boundaries', () => {
+  const headerText = '{"type":"session","id":"a"}\n'
+  const eventText = '{"type":"user/message","seq":1,"time":10,"data":{}}\n'
+  const laterText = '{"type":"user/message","seq":2,"time":20,"data":{}}\n'
+  const header = zstdCompressSync(Buffer.from(headerText))
+  const event = zstdCompressSync(Buffer.from(eventText))
+  const later = zstdCompressSync(Buffer.from(laterText))
 
   const whole = decodeFrames(Buffer.concat([header, event]), 0)
-  assert.match(whole.text, /"id":"a"/)
-  assert.match(whole.text, /"seq":1/)
-  // The resume offset points just past the last decoded frame's magic, so frames already
-  // consumed are never decoded twice. (Node's own zstd stream stops after frame one.)
-  assert.equal(whole.resumeOffset, header.length + 4)
+  // Exactly one pass: Node's zstdDecompressSync decodes every concatenated frame it is
+  // handed, so a frame must never be fed the rest of the file (that duplicates content
+  // quadratically and eventually throws RangeError on large transcripts).
+  assert.equal(whole.text, headerText + eventText)
+  // The resume offset is the end of the last decoded frame, so consumed frames are never
+  // decoded twice.
+  assert.equal(whole.resumeOffset, header.length + event.length)
 
   const grown = decodeFrames(Buffer.concat([header, event, later]), whole.resumeOffset)
-  assert.match(grown.text, /"seq":2/)
-  assert.doesNotMatch(grown.text, /"id":"a"/)
+  assert.equal(grown.text, laterText)
+  assert.equal(grown.resumeOffset, header.length + event.length + later.length)
 
   // A half-written trailing frame is skipped, and the offset still points past the last
   // frame that decoded cleanly.
   const torn = Buffer.concat([header, event.subarray(0, Math.floor(event.length / 2))])
   const partial = decodeFrames(torn, 0)
-  assert.match(partial.text, /"id":"a"/)
-  assert.equal(partial.resumeOffset, 4)
+  assert.equal(partial.text, headerText)
+  assert.equal(partial.resumeOffset, header.length)
 })
 
 test('index searches Chinese substrings and orders hits by content time', { skip: !hasCorpus }, async () => {
