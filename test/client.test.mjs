@@ -325,6 +325,19 @@ test('the scope picker lists only the sessions that matched, with hit counts', (
   assert.deepEqual(options.slice(1).map((option) => textOf(option)), ['示例会话 (5)', '另一个会话 (2)'])
 })
 
+test('the default view is prompts + final replies', () => {
+  const { plugin } = instantiate()
+  const { ctx, slots } = createClientContext()
+  plugin.apply(ctx)
+  const SearchPanel = slots.find((entry) => entry.options.name === 'main').component
+  const tree = SearchPanel({ ctx, t: baseT })
+  const dialogue = find(tree, (node) => node.props?.className === 'dsss-chip' && textOf(node) === 't:kindsDialogue')
+  const all = find(tree, (node) => node.props?.className === 'dsss-chip' && textOf(node) === 't:kindsAll')
+  assert.ok(dialogue && all)
+  assert.equal(dialogue.props['data-active'], 1, 'Prompts + final replies is active by default')
+  assert.equal(all.props['data-active'], 0)
+})
+
 test('clicking a global hit opens the hit dialog with the query that produced it', () => {
   const result = sampleResult()
   const { plugin } = instantiate({ 0: '命中', 5: { status: 'done', result, error: null } })
