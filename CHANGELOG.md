@@ -4,6 +4,28 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] — 2026-12-23
+
+### Added
+
+- **Final replies are their own kind.** Assistant messages are split by what a reader
+  actually wants: `final` (the message ends the turn — it carries text and no tool call) and
+  `assistant` (the working narration inside a tool-using step). The kind chips are now
+  *All* / *Prompts + final replies* / *My prompts* / *Final replies* / *Working text* / *Tool
+  output*; *Prompts + final replies* is the reader's view and sends `kinds: ['user', 'final']`.
+- Reasoning blocks are never indexed (they were already ignored as block type `reasoning`,
+  and a test now pins it).
+
+### Changed
+
+- Assistant records no longer fold `tool-call` name/arguments into their text — those are
+  already indexed as `tool/call`, and repeating them was the bulk of the noise. A message
+  that has no text block (reasoning + tool calls only) produces no searchable record.
+  On the 0.4.2 corpus this drops 158,601 noisy records to 103,127: 11,102 prompts, 4,105
+  final replies, 6,190 working-text records and 81,059 tool records.
+- Example on the same corpus: `centos` 275 hits → 12 final replies → 20 with prompts;
+  `FBG` 1,817 hits → 176 final replies → 390 with prompts.
+
 ## [0.4.2] — 2026-12-23
 
 ### Fixed

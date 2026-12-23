@@ -17,7 +17,7 @@ import { zstdCompressSync } from 'node:zlib'
 
 import { apply } from '../lib/host.js'
 import { name, inject } from '../lib/entry.js'
-import { SessionContentIndex, decodeFrames, extractRecordText, listSessionFiles } from '../lib/core/session-index.js'
+import { SessionContentIndex, decodeFrames, extractRecordText, listSessionFiles, assistantMessageKind } from '../lib/core/session-index.js'
 
 const CHANNEL = '/session-search'
 const SESSIONS_ROOT = join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'sessions')
@@ -100,14 +100,32 @@ test('extractRecordText pulls text out of every searchable record type', () => {
   assert.equal(extractRecordText('user/message', { content: [{ type: 'text', text: '你好' }] }), '你好')
   assert.equal(
     extractRecordText('assistant/message', {
-      message: { content: [{ type: 'text', text: 'hi' }, { type: 'tool-call', name: 'read', arguments: '{"a":1}' }] },
+      message: {
+        content: [
+          { type: 'reasoning', text: 'thinking…' },
+          { type: 'text', text: 'hi' },
+          { type: 'tool-call', name: 'read', arguments: '{"a":1}' },
+        ],
+      },
     }),
-    'hi\nread {"a":1}',
+    'hi', // reasoning is the model's thinking; tool calls have their own records
   )
   assert.equal(extractRecordText('tool/call', { name: 'grep', arguments: '{"pattern":"x"}' }), 'grep {"pattern":"x"}')
   // System prompts and reasoning are noise, not session content.
   assert.equal(extractRecordText('system/message', { message: { content: [{ type: 'text', text: 'noise' }] } }), null)
   assert.equal(extractRecordText('reasoning-chunks', { anything: 1 }), null)
+})
+
+test('assistant messages split into final replies and working text', () => {
+  // A message with no tool call ends the turn: that is the final reply.
+  assert.equal(assistantMessageKind({ message: { content: [{ type: 'reasoning', text: '…' }, { type: 'text', text: 'answer' }] } }), 'final')
+  // Text in a step that also calls tools is process narration, not the final reply.
+  assert.equal(assistantMessageKind({
+    message: { content: [{ type: 'text', text: 'let me check' }, { type: 'tool-call', name: 'read', arguments: '{}' }] },
+  }), 'assistant')
+  assert.equal(assistantMessageKind({ message: { content: [{ type: 'reasoning', text: '…' }, { type: 'tool-call', name: 'read', arguments: '{}' }] } }), 'assistant')
+  // Text blocks must be non-empty to be searchable; reasoning is never extracted as text.
+  assert.equal(extractRecordText('assistant/message', { message: { content: [{ type: 'reasoning', text: 'secret thinking' }] } }), null)
 })
 
 test('decodeFrames walks concatenated zstd frames exactly once and resumes at frame boundaries', () => {
@@ -182,6 +200,20 @@ test('rpc search endpoint returns a serialisable payload over the real route', {
   assert.doesNotThrow(() => JSON.parse(JSON.stringify(payload)))
   assert.equal(typeof payload.tookMs, 'number')
   assert.equal(typeof payload.stats.sessions, 'number')
+})
+
+test('the kinds filter can isolate final replies or prompts+replies together', { skip: !hasCorpus }, async () => {
+  const { ctx, call } = fakeContext()
+  apply(ctx, { warmup: false })
+
+  const finals = valueOf(await call(CHANNEL, 'search', { query: '的', limit: 30, kinds: ['final'] }))
+  assert.ok(finals.total > 0, 'the corpus should have final replies containing a common particle')
+  assert.ok(finals.hits.every((hit) => hit.kind === 'final'))
+
+  const dialogue = valueOf(await call(CHANNEL, 'search', { query: '的', limit: 30, kinds: ['user', 'final'] }))
+  assert.ok(dialogue.total > 0)
+  assert.ok(dialogue.hits.every((hit) => hit.kind === 'user' || hit.kind === 'final'))
+  assert.ok(dialogue.total >= finals.total)
 })
 
 test('empty query short-circuits without touching the corpus', async () => {

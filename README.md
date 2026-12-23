@@ -128,7 +128,7 @@ path relative to the patch file, or an absolute path):
    `Ctrl/Cmd+Shift+F`.
 2. Type a query. Matching is **substring**, case-insensitive, and works for CJK (a 2-character
    query matches inside a longer run, which the shipped FTS5 engine cannot do).
-3. Narrow the results with the chips — *All* / *My prompts* / *Replies* / *Tool output* — and the
+3. Narrow the results with the chips — *All* / *Prompts + final replies* / *My prompts* / *Final replies* / *Working text* / *Tool output* — and the
    *Include subagent sessions* toggle (off by default; subagent sessions routinely outnumber your
    own). The **session scope picker** at the top lists only the sessions that actually matched the
    current query, with hit counts (`title (12)`), so scoping to one of them is one click; with no
